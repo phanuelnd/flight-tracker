@@ -4,7 +4,8 @@
 import os
 import smtplib
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
@@ -16,6 +17,7 @@ DEST = os.environ.get("DEST", "KGL")
 START_DATE = os.environ.get("START_DATE", "2026-08-01")
 END_DATE = os.environ.get("END_DATE", "2026-08-10")
 CURRENCY = os.environ.get("CURRENCY", "DKK")
+GL = os.environ.get("GL", "dk")  # point of sale / country — matches Danish prices
 
 # Only these carriers (IATA): Ethiopian, Qatar, Turkish, Kenya, RwandAir, EgyptAir
 AIRLINES = os.environ.get("AIRLINES", "ET,QR,TK,KQ,WB,MS")
@@ -54,6 +56,9 @@ def search_day(outbound_date):
         "currency": CURRENCY,
         "include_airlines": AIRLINES,
         "hl": "en",
+        "gl": GL,               # Danish point of sale
+        "deep_search": "true",  # results identical to a real browser search (more accurate)
+        "no_cache": "true",     # force a live fetch, never a cached response
         "api_key": SERPAPI_KEY,
     }
     resp = requests.get(SERPAPI_URL, params=params, timeout=60)
@@ -80,7 +85,7 @@ def search_day(outbound_date):
     return [it for it in itineraries if it["price"] is not None]
 
 
-def build_email(results):
+def build_email(results, fetched_at):
     cheapest = min(results, key=lambda r: r["price"]) if results else None
 
     rows = []
@@ -112,7 +117,7 @@ def build_email(results):
         <tr style="background:#f0f0f0"><th>Date</th><th>Price</th><th>Duration</th><th>Stops</th><th>Airlines</th></tr>
         {''.join(rows)}
       </table>
-      <p style="color:#888;font-size:12px">Prices from Google Flights via SerpApi. They change fast — book quickly if you see a good one.</p>
+      <p style="color:#888;font-size:12px">Fetched {fetched_at}. Prices from Google Flights via SerpApi (Danish point of sale). They change fast — book quickly if you see a good one.</p>
     </body></html>"""
 
     subject = (
@@ -143,7 +148,8 @@ def main():
         print(f"  {len(found)} itinerary(ies)")
         results.extend(found)
 
-    subject, html = build_email(results)
+    fetched_at = datetime.now(ZoneInfo("Europe/Copenhagen")).strftime("%Y-%m-%d %H:%M %Z")
+    subject, html = build_email(results, fetched_at)
     send_email(subject, html)
     print(f"Sent: {subject}")
 
